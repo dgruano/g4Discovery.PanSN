@@ -33,7 +33,8 @@ if __name__ == "__main__":
 
     # To get the record id, if there is no chromsome available 
     # or the identifier uses the PanSN convention
-    with gzip.open(input_file_path, "rt") as handle:
+    opener = gzip.open if input_file_path.endswith(".gz") else open
+    with opener(input_file_path, "rt") as handle:
         for record in SeqIO.parse(handle, "fasta"):
             pansn = str(record.id)
 
