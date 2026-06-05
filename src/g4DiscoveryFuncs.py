@@ -25,31 +25,32 @@ def run_docker(input_file_path, output_file_path, output_file_name, pqs_min_scor
     except subprocess.CalledProcessError as e:
         print(e.stderr)  # Standard error from the container
 
-def run_rscript(input_file_path, output_file_path, output_file_name, pqs_min_score):
+def run_rscript(input_file_path, output_file_path, output_file_name, pqs_min_score, is_multi=False):
     '''
     Run the pqsfinder rscript with the specified input and output files. Requires the essential R packages to be installed.
     R packages required: seqinr, Biostrings, pqsfinder, rtracklayer
     '''
+    script_path = "g4Discovery.PanSN/src/run_pqsfinder.R" if not is_multi else "g4Discovery.PanSN/src/run_pqsfinder_multi.R"
     try:
         command = [
-            "Rscript", "g4Discovery.PanSN/src/run_pqsfinder.R", 
+            "Rscript", script_path,
             f"{os.path.abspath(input_file_path)}",  # Mount the input file
             f"{os.path.abspath(output_file_path)}/{output_file_name}",  # Mount the output file
             f"{pqs_min_score}",
             "1" #overlapping = True
         ]
-        result = subprocess.run(command, check=True)
+        result = subprocess.run(command, check=True, capture_output=True, text=True)
         return 0
 
     except subprocess.CalledProcessError as e:
-        print(e.stderr)  # Standard error from the container
+        print(e.stderr)
         return 1
 
 # regex expressions derived from Guedin A. et al. (2010), Mukundan V.T. et al. (2013), and Maity A. et al. (2020)
 pos_pattern = r'((G{3,}[ATCG]{1,12}){3,}G{3,})|((G([ATC]{0,1})G([ATC]{0,1})G([ATCG]{1,3})){3,}G([ATC]{0,1})G([ATC]{0,1})G)|((G{1,2}[ATC]{1,2}){7,}G{1,2})'
 neg_pattern = r'((C{3,}[ATCG]{1,12}){3,}C{3,})|((C([ATG]{0,1})C([ATG]{0,1})C([ATCG]{1,3})){3,}C([ATG]{0,1})C([ATG]{0,1})C)|((C{1,2}[ATG]{1,2}){7,}C{1,2})'
 
-def filterG4s(fasta_file, pansn, min_tetrad, min_score, min_g4hunterscore, pos_pattern=pos_pattern, neg_pattern=neg_pattern):
+def filterG4s(fasta_file, min_tetrad, min_score, min_g4hunterscore, pansn=None, pos_pattern=pos_pattern, neg_pattern=neg_pattern):
     '''
     Filter G4s from a fasta file based on the following criteria:
     1. Minimum number of tetrads
@@ -63,6 +64,7 @@ def filterG4s(fasta_file, pansn, min_tetrad, min_score, min_g4hunterscore, pos_p
         params = record.id.split(";")
         sequence = (str(record.seq)).upper()
 
+        seq_id = pansn if pansn is not None else params[0]
         start = int(params[2].split("=")[-1]) - 1 #convert to 0-based
         end = int(params[3].split("=")[-1]) #convert to 0-based exclusive [start, end)
         strand = params[4].split("=")[-1]
@@ -78,7 +80,7 @@ def filterG4s(fasta_file, pansn, min_tetrad, min_score, min_g4hunterscore, pos_p
         g4HunterScore = np.round(float(CalScore(BaseScore(sequence)[1],length)[0]),2) #G4 Hunter score calculation
 
         if nt >= min_tetrad and score >= min_score and regex != None and regex.span() == (0, len(sequence)) and abs(g4HunterScore) >= min_g4hunterscore:
-            choose.append([pansn, start, end, score, length, strand, g4HunterScore])
+            choose.append([seq_id, start, end, score, length, strand, g4HunterScore])
 
     choose = pd.DataFrame(choose, columns=["chr","start", "end", "score", "length", "strand", "g4HunterScore"])
     return choose
